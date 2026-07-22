@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Free OPML Cleaner &amp; Merger — Golden Marreco</title>
+<meta name="description" content="Free browser OPML cleaner and merger for FreshRSS, Miniflux, Feedly. No upload to server. Optional pro packs on Gumroad."/>
+<style>
+  :root { --bg:#0b0f14; --card:#141b24; --ink:#e7eef7; --mut:#8b9bb0; --acc:#3d8bfd; --ok:#3dd68c; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background:var(--bg); color:var(--ink); line-height:1.5; }
+  .wrap { max-width: 880px; margin: 0 auto; padding: 32px 20px 80px; }
+  h1 { font-size: 1.75rem; margin: 0 0 8px; }
+  .sub { color: var(--mut); margin-bottom: 28px; }
+  .card { background: var(--card); border: 1px solid #243041; border-radius: 14px; padding: 20px; margin-bottom: 18px; }
+  label { display:block; font-size: .9rem; color: var(--mut); margin-bottom: 8px; }
+  textarea { width:100%; min-height: 160px; background:#0e1520; color:var(--ink); border:1px solid #2a384c; border-radius:10px; padding:12px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size:12px; }
+  button { background: var(--acc); color:white; border:0; border-radius:10px; padding:10px 16px; font-weight:600; cursor:pointer; margin-right:8px; margin-top:10px; }
+  button.secondary { background:#243041; }
+  .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  .pill { display:inline-block; background:#1c2838; color:var(--mut); padding:4px 10px; border-radius:999px; font-size:12px; margin-right:6px; }
+  .ok { color: var(--ok); }
+  a { color: #7eb6ff; }
+  footer { margin-top: 36px; color: var(--mut); font-size: 13px; }
+  .pro { border-color: #3d8bfd55; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <span class="pill">100% local</span><span class="pill">no account</span><span class="pill">FreshRSS · Miniflux · Feedly</span>
+  <h1>OPML Cleaner &amp; Merger</h1>
+  <p class="sub">Paste one or more OPML files. We dedupe by <code>xmlUrl</code>, drop empty outlines, and download a clean OPML. Nothing leaves your browser.</p>
+
+  <div class="card">
+    <label for="in">OPML input (paste multiple files back-to-back)</label>
+    <textarea id="in" placeholder="&lt;opml version=&quot;2.0&quot;&gt;..."></textarea>
+    <div class="row">
+      <button id="go">Clean &amp; merge</button>
+      <button class="secondary" id="dl" disabled>Download clean.opml</button>
+      <span id="stat" class="pill">idle</span>
+    </div>
+  </div>
+
+  <div class="card">
+    <label for="out">Output preview</label>
+    <textarea id="out" readonly></textarea>
+  </div>
+
+  <div class="card pro">
+    <strong>Need ready-made feeds?</strong>
+    <p class="sub" style="margin:8px 0 0">Portugal / Iberia packs + printable planners on the brand store (no email list, no spam):</p>
+    <p>
+      <a href="https://goldenmarreco.gumroad.com/l/aaxosm">FreshRSS Portugal OPML Kit ($12)</a> ·
+      <a href="https://goldenmarreco.gumroad.com/l/jbwfl">Free 12-source taste</a> ·
+      <a href="https://goldenmarreco.gumroad.com">All products</a>
+    </p>
+  </div>
+
+  <footer>
+    Golden Marreco Labs · free tool · <span id="y"></span>
+  </footer>
+</div>
+<script>
+document.getElementById('y').textContent = new Date().getFullYear();
+let blobUrl = null;
+function parseOpml(text) {
+  const doc = new DOMParser().parseFromString(text, 'text/xml');
+  if (doc.querySelector('parsererror')) return [];
+  return [...doc.querySelectorAll('outline')].map(o => ({
+    text: o.getAttribute('text') || o.getAttribute('title') || '',
+    xmlUrl: (o.getAttribute('xmlUrl') || o.getAttribute('xmlurl') || '').trim(),
+    htmlUrl: o.getAttribute('htmlUrl') || o.getAttribute('htmlurl') || '',
+    type: o.getAttribute('type') || 'rss',
+  })).filter(x => x.xmlUrl);
+}
+function buildOpml(items) {
+  const esc = s => (s||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
+  const body = items.map(i =>
+    `    <outline type="rss" text="${esc(i.text || i.xmlUrl)}" xmlUrl="${esc(i.xmlUrl)}" htmlUrl="${esc(i.htmlUrl)}" />`
+  ).join('\n');
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<opml version="2.0">\n  <head><title>Cleaned OPML</title></head>\n  <body>\n    <outline text="Feeds">\n${body}\n    </outline>\n  </body>\n</opml>\n`;
+}
+document.getElementById('go').onclick = () => {
+  const raw = document.getElementById('in').value || '';
+  // split naive multiple xml docs
+  const chunks = raw.split(/<\?xml /i).filter(Boolean).map((c,i)=> i===0 && raw.trim().startsWith('<?xml')? '<?xml '+c : (c.trim().startsWith('version')? '<?xml '+c : c));
+  let items = [];
+  if (raw.includes('<?xml')) {
+    for (const ch of raw.split(/(?=<\?xml )/i)) {
+      items = items.concat(parseOpml(ch));
+    }
+  } else {
+    items = parseOpml(raw);
+  }
+  const map = new Map();
+  for (const it of items) {
+    const key = it.xmlUrl.toLowerCase();
+    if (!map.has(key)) map.set(key, it);
+  }
+  const merged = [...map.values()].sort((a,b)=> (a.text||'').localeCompare(b.text||''));
+  const out = buildOpml(merged);
+  document.getElementById('out').value = out;
+  document.getElementById('stat').textContent = `${merged.length} unique feeds (from ${items.length})`;
+  document.getElementById('stat').classList.add('ok');
+  const blob = new Blob([out], {type:'text/xml'});
+  if (blobUrl) URL.revokeObjectURL(blobUrl);
+  blobUrl = URL.createObjectURL(blob);
+  const dl = document.getElementById('dl');
+  dl.disabled = merged.length === 0;
+  dl.onclick = () => {
+    const a = document.createElement('a');
+    a.href = blobUrl; a.download = 'clean.opml'; a.click();
+  };
+};
+</script>
+</body>
+</html>
